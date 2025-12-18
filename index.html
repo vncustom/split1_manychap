@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Smart Text Splitter v2.5</title>
+  <title>Smart Text Splitter v3.0</title>
   <style>
     body {
       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -56,12 +56,17 @@
       line-height: 1.5;
     }
 
-    input[type="number"] {
-      width: 80px;
+    input[type="number"], select {
+      width: 150px;
       padding: 8px;
       border: 1px solid #ddd;
       border-radius: 4px;
       font-size: 15px;
+    }
+
+    select {
+      width: auto;
+      min-width: 200px;
     }
 
     .button-group {
@@ -198,11 +203,58 @@
     .toggle-options:hover {
       text-decoration: underline;
     }
+
+    /* Added styles for part statistics display */
+    .part-stats {
+      margin-top: 20px;
+      padding: 15px;
+      background-color: #e8f6f3;
+      border-radius: 6px;
+      border-left: 4px solid #16a085;
+    }
+
+    .part-stats h3 {
+      margin-top: 0;
+      color: #16a085;
+    }
+
+    .part-stats-list {
+      list-style: none;
+      padding: 0;
+    }
+
+    .part-stats-list li {
+      padding: 5px 0;
+      border-bottom: 1px solid #d5f4e6;
+    }
+
+    .part-stats-list li:last-child {
+      border-bottom: none;
+    }
+
+    .mode-description {
+      font-size: 13px;
+      color: #7f8c8d;
+      margin-top: 5px;
+      font-style: italic;
+    }
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>Smart Text Splitter</h1>
+    <h1>Smart Text Splitter v3.0</h1>
+    
+    <!-- Added split mode selector -->
+    <div class="form-group">
+      <label for="splitMode">Chế độ chia:</label>
+      <select id="splitMode" onchange="onSplitModeChange()">
+        <option value="chapter">Chia chương thành nhiều phần</option>
+        <option value="count">Chia theo số ký tự/từ</option>
+      </select>
+      <div id="modeDescription" class="mode-description">
+        Chia mỗi chương thành nhiều phần dựa trên cấu trúc chương
+      </div>
+    </div>
     
     <div class="note">
       <strong>Supported formats (auto-detected):</strong>
@@ -232,15 +284,23 @@
       <textarea id="inputText" placeholder="Paste or type your text here..."></textarea>
     </div>
     
-    <div class="form-group">
+    <!-- Modified to show/hide based on split mode -->
+    <div class="form-group" id="numPartsGroup">
       <label for="numParts">Number of parts per chapter:</label>
       <input type="number" id="numParts" min="1" max="10" value="2">
+    </div>
+
+    <!-- Added input for character/word count mode -->
+    <div class="form-group" id="countPerPartGroup" style="display: none;">
+      <label for="countPerPart"><span id="countLabel">Số từ</span> mỗi phần:</label>
+      <input type="number" id="countPerPart" min="50" max="10000" value="500">
+      <span class="mode-description">Chia thông minh theo ranh giới câu</span>
     </div>
     
     <div class="toggle-options" onclick="toggleAdvancedOptions()">⚙️ Advanced options</div>
     
     <div class="advanced-options" id="advancedOptions">
-      <div class="form-group">
+      <div class="form-group" id="minLengthGroup">
         <label for="minLength">Minimum length per part:</label>
         <input type="number" id="minLength" min="50" value="10">
         <span id="lengthUnit">words</span>
@@ -267,6 +327,12 @@
     </div>
     
     <div id="stats" class="stats" style="display: none;"></div>
+    
+    <!-- Added part statistics section -->
+    <div id="partStats" class="part-stats" style="display: none;">
+      <h3>📊 Thống kê chi tiết từng phần:</h3>
+      <ul id="partStatsList" class="part-stats-list"></ul>
+    </div>
     
     <div class="form-group">
       <label for="outputText">Result:</label>
@@ -316,12 +382,33 @@
       options.style.display = options.style.display === 'none' ? 'block' : 'none';
     }
 
+    function onSplitModeChange() {
+      const splitMode = document.getElementById('splitMode').value;
+      const numPartsGroup = document.getElementById('numPartsGroup');
+      const countPerPartGroup = document.getElementById('countPerPartGroup');
+      const minLengthGroup = document.getElementById('minLengthGroup');
+      const modeDescription = document.getElementById('modeDescription');
+      
+      if (splitMode === 'chapter') {
+        numPartsGroup.style.display = 'block';
+        countPerPartGroup.style.display = 'none';
+        minLengthGroup.style.display = 'block';
+        modeDescription.textContent = 'Chia mỗi chương thành nhiều phần dựa trên cấu trúc chương';
+      } else {
+        numPartsGroup.style.display = 'none';
+        countPerPartGroup.style.display = 'block';
+        minLengthGroup.style.display = 'none';
+        modeDescription.textContent = 'Chia toàn bộ văn bản theo số ký tự (tiếng Trung) hoặc số từ (tiếng Việt/Anh), ngắt thông minh ở ranh giới câu';
+      }
+    }
+
     function clearAll() {
       document.getElementById('inputText').value = '';
       document.getElementById('outputText').value = '';
       document.getElementById('fileName').textContent = '';
       document.getElementById('fileInput').value = '';
       document.getElementById('stats').style.display = 'none';
+      document.getElementById('partStats').style.display = 'none';
       document.getElementById('languageInfo').style.display = 'none';
     }
 
@@ -349,7 +436,16 @@
         }
       }
 
-      return null;
+      const chineseChars = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+      const totalChars = text.replace(/\s/g, '').length;
+      
+      if (chineseChars / totalChars > 0.3) {
+        return { language: 'chinese', structure: 'none' };
+      } else if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)) {
+        return { language: 'vietnamese', structure: 'none' };
+      } else {
+        return { language: 'english', structure: 'none' };
+      }
     }
 
     function detectTextInfo() {
@@ -375,9 +471,13 @@
       // Update length unit display
       const lengthUnit = document.getElementById('lengthUnit');
       lengthUnit.textContent = detectedLanguage === 'chinese' ? 'characters' : 'words';
+      
+      const countLabel = document.getElementById('countLabel');
+      countLabel.textContent = detectedLanguage === 'chinese' ? 'Số ký tự' : 'Số từ';
 
+      const structureText = result.structure === 'none' ? 'no chapter structure' : `${result.structure} format`;
       document.getElementById('languageInfo').textContent = 
-        `Detected: ${languageNames[detectedLanguage]} (${detectedStructure} format)`;
+        `Detected: ${languageNames[detectedLanguage]} (${structureText})`;
       document.getElementById('languageInfo').style.display = 'block';
     }
 
@@ -392,7 +492,159 @@
       }
     }
 
+    function findSentenceBoundary(text, startPos) {
+      // Sentence ending patterns for different languages
+      const sentenceEnders = /[。!?！？\n\r]/g;
+      
+      sentenceEnders.lastIndex = startPos;
+      const match = sentenceEnders.exec(text);
+      
+      if (match) {
+        return match.index + 1; // Return position after the sentence ender
+      }
+      
+      return text.length; // If no sentence ender found, return end of text
+    }
+
+    function splitByCount() {
+      const inputText = document.getElementById('inputText').value;
+      const countPerPart = parseInt(document.getElementById('countPerPart').value) || 500;
+      const addPageBreak = document.getElementById('addPageBreak').checked;
+
+      if (!inputText.trim()) {
+        alert('Please enter or upload text to split!');
+        return;
+      }
+
+      if (!detectedLanguage) {
+        detectTextInfo();
+      }
+
+      showProgress(10);
+
+      try {
+        const parts = [];
+        let currentPos = 0;
+        let partNumber = 1;
+        const pageBreak = addPageBreak ? '\n\n---\n\n' : '\n\n';
+        
+        while (currentPos < inputText.length) {
+          let endPos;
+          
+          if (detectedLanguage === 'chinese') {
+            // For Chinese, count characters
+            let charCount = 0;
+            let tempPos = currentPos;
+            
+            while (tempPos < inputText.length && charCount < countPerPart) {
+              const char = inputText[tempPos];
+              if (!/\s/.test(char)) {
+                charCount++;
+              }
+              tempPos++;
+            }
+            
+            // Find sentence boundary after target position
+            endPos = findSentenceBoundary(inputText, tempPos);
+          } else {
+            // For Vietnamese/English, count words
+            let wordCount = 0;
+            let tempPos = currentPos;
+            let inWord = false;
+            
+            while (tempPos < inputText.length && wordCount < countPerPart) {
+              const char = inputText[tempPos];
+              if (/\s/.test(char)) {
+                if (inWord) {
+                  wordCount++;
+                  inWord = false;
+                }
+              } else {
+                inWord = true;
+              }
+              tempPos++;
+            }
+            
+            if (inWord) wordCount++;
+            
+            // Find sentence boundary after target position
+            endPos = findSentenceBoundary(inputText, tempPos);
+          }
+          
+          const partText = inputText.substring(currentPos, endPos).trim();
+          const partLength = calculateTextLength(partText);
+          
+          parts.push({
+            number: partNumber,
+            text: partText,
+            length: partLength
+          });
+          
+          currentPos = endPos;
+          partNumber++;
+          
+          showProgress(10 + (currentPos / inputText.length * 80));
+        }
+
+        // Build output
+        let outputText = '';
+        parts.forEach((part, index) => {
+          outputText += `Phần ${part.number}\n${part.text}`;
+          if (index < parts.length - 1) {
+            outputText += pageBreak;
+          }
+        });
+
+        document.getElementById('outputText').value = outputText;
+
+        displayPartStatistics(parts);
+
+        // Update general stats
+        const totalLength = parts.reduce((sum, p) => sum + p.length, 0);
+        const avgLength = Math.round(totalLength / parts.length);
+        const lengthUnit = detectedLanguage === 'chinese' ? 'ký tự' : 'từ';
+        
+        document.getElementById('stats').innerHTML = `
+          <strong>Thống kê chung:</strong><br>
+          - Tổng số phần: ${parts.length}<br>
+          - Tổng số ${lengthUnit}: ${totalLength}<br>
+          - Trung bình ${lengthUnit}/phần: ${avgLength}
+        `;
+        document.getElementById('stats').style.display = 'block';
+        
+        showProgress(100);
+        setTimeout(hideProgress, 500);
+      } catch (error) {
+        console.error(error);
+        alert('Error processing text: ' + error.message);
+        hideProgress();
+      }
+    }
+
+    function displayPartStatistics(parts) {
+      const partStatsList = document.getElementById('partStatsList');
+      const lengthUnit = detectedLanguage === 'chinese' ? 'ký tự' : 'từ';
+      
+      partStatsList.innerHTML = '';
+      
+      parts.forEach(part => {
+        const li = document.createElement('li');
+        li.textContent = `Phần ${part.number}: ${part.length} ${lengthUnit}`;
+        partStatsList.appendChild(li);
+      });
+      
+      document.getElementById('partStats').style.display = 'block';
+    }
+
     function splitText() {
+      const splitMode = document.getElementById('splitMode').value;
+      
+      if (splitMode === 'count') {
+        splitByCount();
+        return;
+      }
+      
+      // Original chapter splitting logic
       const inputText = document.getElementById('inputText').value;
       const numParts = parseInt(document.getElementById('numParts').value) || 2;
       const minLength = parseInt(document.getElementById('minLength').value) || 200;
@@ -449,6 +701,7 @@
         let currentChapterNumber = 0;
         let totalLength = 0;
         let totalChapters = 0;
+        const allParts = []; // Collect all parts for statistics
 
         chapters.forEach((chapter, index) => {
           if (!chapter.trim()) return;
@@ -525,7 +778,8 @@
             actualParts, 
             isEndOfLine,
             keepOriginal,
-            addPageBreak
+            addPageBreak,
+            allParts // Pass array to collect parts
           );
           
           finalResult += result.text;
@@ -536,6 +790,10 @@
         });
 
         document.getElementById('outputText').value = finalResult;
+        
+        if (allParts.length > 0) {
+          displayPartStatistics(allParts);
+        }
         
         // Update stats with appropriate unit
         const lengthUnit = detectedLanguage === 'chinese' ? 'characters' : 'words';
@@ -555,7 +813,7 @@
       }
     }
 
-    function splitChapter(chapterText, chapterNumber, chapterTitle, numParts, isEndOfLine = false, keepOriginal = true, addPageBreak = false) {
+    function splitChapter(chapterText, chapterNumber, chapterTitle, numParts, isEndOfLine = false, keepOriginal = true, addPageBreak = false, allParts = null) {
       const lines = chapterText.split('\n');
       const pageBreak = addPageBreak ? '\n\n---\n\n' : '\n\n';
       
@@ -654,21 +912,24 @@
           }
         }
         
-        result += chapterTitleWithPart;
+        result += chapterTitleWithPart + '\n' + part.text;
         
-        if (isEndOfLine) {
-          result += '\n';
-        } else {
-          result += '\n';
+        if (allParts) {
+          allParts.push({
+            number: allParts.length + 1,
+            text: chapterTitleWithPart,
+            length: part.length
+          });
         }
         
-        result += part.text;
-        result += pageBreak;
+        if (index < parts.length - 1) {
+          result += pageBreak;
+        }
       });
 
       return {
-        text: result,
-        nextChapterNumber: chapterNumber + numParts
+        text: result + '\n\n',
+        nextChapterNumber: chapterNumber + parts.length
       };
     }
 
@@ -677,50 +938,37 @@
       outputText.select();
       document.execCommand('copy');
       
-      const originalText = outputText.value;
-      outputText.value = "✓ Copied to clipboard!\n\n" + originalText;
+      const button = event.target;
+      const originalText = button.textContent;
+      button.textContent = '✓ Copied!';
       setTimeout(() => {
-        outputText.value = originalText;
+        button.textContent = originalText;
       }, 2000);
     }
 
     function downloadText() {
       const text = document.getElementById('outputText').value;
       if (!text) {
-        alert('No content to download!');
+        alert('No text to download!');
         return;
       }
-
+      
       const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = generateFileName();
+      a.download = 'split-text-' + new Date().getTime() + '.txt';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }
 
-    function generateFileName() {
-      const now = new Date();
-      const dateStr = now.toISOString().slice(0, 10);
-      const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, '-');
-      
-      let langPrefix = '';
-      if (detectedLanguage === 'vietnamese') langPrefix = 'VN_';
-      else if (detectedLanguage === 'chinese') langPrefix = 'CN_';
-      else if (detectedLanguage === 'english') langPrefix = 'EN_';
-      
-      return `${langPrefix}split_text_${dateStr}_${timeStr}.txt`;
-    }
-
+    // Auto-detect language when text is pasted
     document.getElementById('inputText').addEventListener('input', function() {
-      detectTextInfo();
-    });
-
-    document.addEventListener('DOMContentLoaded', function() {
-      document.getElementById('advancedOptions').style.display = 'none';
+      if (this.value.trim()) {
+        detectTextInfo();
+      }
     });
   </script>
 </body>
