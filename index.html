@@ -238,6 +238,50 @@
       margin-top: 5px;
       font-style: italic;
     }
+
+    /* Styles for original text analysis section */
+    .original-analysis {
+      margin-top: 20px;
+      padding: 15px;
+      background-color: #fef9e7;
+      border-radius: 6px;
+      border-left: 4px solid #f39c12;
+    }
+
+    .original-analysis h3 {
+      margin-top: 0;
+      color: #e67e22;
+    }
+
+    .original-analysis-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .original-analysis-list li {
+      padding: 5px 0;
+      border-bottom: 1px solid #fdebd0;
+      font-size: 14px;
+    }
+
+    .original-analysis-list li:last-child {
+      border-bottom: none;
+    }
+
+    .original-analysis-list .chapter-preview {
+      font-family: monospace;
+      background-color: #fff3cd;
+      padding: 1px 5px;
+      border-radius: 3px;
+      color: #856404;
+    }
+
+    .original-analysis-summary {
+      font-weight: bold;
+      margin-bottom: 10px;
+      color: #e67e22;
+    }
   </style>
 </head>
 <body>
@@ -321,12 +365,20 @@
     
     <div class="button-group">
       <button class="primary" onclick="splitText()">✂️ Split Text</button>
+      <button style="background-color: #f39c12;" onmouseover="this.style.backgroundColor='#d68910'" onmouseout="this.style.backgroundColor='#f39c12'" onclick="analyzeOriginalText()">🔍 Phân tích văn bản gốc</button>
       <button onclick="downloadText()">📥 Download (.txt)</button>
       <button onclick="copyText()">📋 Copy</button>
       <button class="secondary" onclick="clearAll()">🗑️ Clear All</button>
     </div>
     
     <div id="stats" class="stats" style="display: none;"></div>
+
+    <!-- Original text analysis section -->
+    <div id="originalAnalysis" class="original-analysis" style="display: none;">
+      <h3>🔍 Phân tích văn bản gốc:</h3>
+      <div id="originalAnalysisSummary" class="original-analysis-summary"></div>
+      <ul id="originalAnalysisList" class="original-analysis-list"></ul>
+    </div>
     
     <!-- Added part statistics section -->
     <div id="partStats" class="part-stats" style="display: none;">
@@ -410,6 +462,7 @@
       document.getElementById('stats').style.display = 'none';
       document.getElementById('partStats').style.display = 'none';
       document.getElementById('languageInfo').style.display = 'none';
+      document.getElementById('originalAnalysis').style.display = 'none';
     }
 
     // Improved language detection
@@ -931,6 +984,71 @@
         text: result + '\n\n',
         nextChapterNumber: chapterNumber + parts.length
       };
+    }
+
+    function analyzeOriginalText() {
+      const inputText = document.getElementById('inputText').value;
+      if (!inputText.trim()) {
+        alert('Vui lòng nhập hoặc tải lên văn bản để phân tích!');
+        return;
+      }
+
+      if (!detectedLanguage) {
+        detectTextInfo();
+      }
+
+      // Build split regex based on detected language
+      // IMPORTANT: Use non-capturing groups (?:...) inside lookahead to prevent
+      // JavaScript's split() from inserting captured groups into the result array.
+      let splitRegex;
+      if (detectedLanguage === 'vietnamese') {
+        if (detectedStructure === 'markdown') {
+          splitRegex = /(?=^## (?:Chương|Phần|Bài)\s+\d+(?::|\.|\s|$))/m;
+        } else {
+          splitRegex = /(?=^(?:Chương|Phần|Bài)\s+\d+(?::|\.|\s|$))/m;
+        }
+      } else if (detectedLanguage === 'chinese') {
+        splitRegex = /(?=^第\d+[章节篇回])/m;
+      } else if (detectedLanguage === 'english') {
+        if (detectedStructure === 'number-only') {
+          splitRegex = /(?=^\d+\.\s)/m;
+        } else {
+          splitRegex = /(?=^Chapter\s+\d+(?::|\.|\s|$))/mi;
+        }
+      } else {
+        // Fallback: try chinese pattern first
+        splitRegex = /(?=^第\d+[章节篇回])/m;
+      }
+
+      const chapters = inputText.split(splitRegex).filter(ch => ch.trim());
+
+      if (chapters.length === 0) {
+        alert('Không tìm thấy chương nào trong văn bản!');
+        return;
+      }
+
+      const list = document.getElementById('originalAnalysisList');
+      const summary = document.getElementById('originalAnalysisSummary');
+      list.innerHTML = '';
+
+      let totalChars = 0;
+
+      chapters.forEach((chapter, index) => {
+        // Count characters (excluding whitespace for Chinese, total chars for others)
+        const charCount = chapter.length;
+        totalChars += charCount;
+
+        // Get first 10 characters (trim leading whitespace/newlines first)
+        const trimmedChapter = chapter.trimStart();
+        const first10 = trimmedChapter.substring(0, 10);
+
+        const li = document.createElement('li');
+        li.innerHTML = `Chương ${index + 1}: <strong>${charCount.toLocaleString()}</strong> ký tự &nbsp;|&nbsp; Bắt đầu: <span class="chapter-preview">${first10}</span>`;
+        list.appendChild(li);
+      });
+
+      summary.textContent = `Tổng số chương: ${chapters.length} | Tổng số ký tự: ${totalChars.toLocaleString()}`;
+      document.getElementById('originalAnalysis').style.display = 'block';
     }
 
     function copyText() {
